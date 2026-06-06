@@ -1,0 +1,22 @@
+# MATLAB temporary and autosave files
+*.asv
+*.m~
+*.mex*
+*.slxc
+*.mlappinstall
+
+# Generated outputs
+*.fig
+outputs/
+figures/generated/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# MATLAB project metadata that may be machine specific
+*.prj
+resources/project/
