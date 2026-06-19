@@ -89,19 +89,28 @@ function [sll_dB, radiation_dB, u, v, info] = Fast_URA_SLL(Mag, d, n, du, flag)
         return;
     end
 
-    radiation_dB = 20 * log10(fieldMag / maxField + realmin);
+    % Use the un-clamped dB pattern for peak finding so that the -80 dB
+    % floor clamp (applied only for plotting) does not create spurious
+    % "peaks" on the visible-region boundary.
+    radiation_dB_full = 20 * log10(fieldMag / maxField + realmin);
+    radiation_dB_full(~visibleMask) = -Inf;
+
+    % Build the output (clamped) pattern for plotting / return value.
+    radiation_dB = radiation_dB_full;
     radiation_dB(visibleMask & radiation_dB < -80) = -80;
-    radiation_dB(~visibleMask) = -Inf;
 
-    peakMask = localMax2D(radiation_dB);
-    peakVals = radiation_dB(peakMask);
+    % Find regional maxima: a sample is a peak if it is >= all of its 8
+    % neighbors AND strictly > at least one of them.  Strict ">" alone is
+    % wrong: when the excitation matrix is symmetric (Mag = Mag.') the AF
+    % becomes y/z-swap symmetric, so the diagonal-symmetric peak pair at
+    % (u0,v0) and (v0,u0) have IDENTICAL values and are 3x3 diagonal
+    % neighbors of each other.  Strict ">" then rejects BOTH of them and
+    % the function silently returns a lower (wrong) sidelobe.  The
+    % "geMask AND any-strict gtMask" rule below catches such tied peaks
+    % while still excluding the flat -80/-Inf background.
+    peakMask = localMax2D(radiation_dB_full);
+    peakVals = radiation_dB_full(peakMask);
     peakIdx = find(peakMask);
-
-    if numel(peakVals) < 2
-        peakMask = localMax2DNonStrict(radiation_dB);
-        peakVals = radiation_dB(peakMask);
-        peakIdx = find(peakMask);
-    end
 
     [peakValsSorted, order] = sort(peakVals, 'descend');
     peakIdxSorted = peakIdx(order);
@@ -153,11 +162,20 @@ function [sll_dB, radiation_dB, u, v, info] = Fast_URA_SLL(Mag, d, n, du, flag)
 end
 
 function peakMask = localMax2D(A)
+    % Regional-maximum detector for the 3x3 neighborhood.  A point is
+    % considered a peak when it is >= every neighbor AND strictly > at
+    % least one neighbor.  This correctly handles tied plateau peaks
+    % (e.g. the diagonal-symmetric pair (u0,v0)/(v0,u0) of a y/z-symmetric
+    % aperture, which are 3x3 diagonal neighbors and bit-exact equal)
+    % while still rejecting genuinely flat regions such as the -Inf
+    % invisible region or any clamped floor.
     A(~isfinite(A)) = -Inf;
-    peakMask = true(size(A));
 
     Apad = -Inf(size(A, 1) + 2, size(A, 2) + 2);
     Apad(2:end-1, 2:end-1) = A;
+
+    geMask = true(size(A));
+    gtMask = false(size(A));
 
     for di = -1:1
         for dj = -1:1
@@ -165,31 +183,12 @@ function peakMask = localMax2D(A)
                 continue;
             end
             neighbor = Apad((2:end-1) + di, (2:end-1) + dj);
-            peakMask = peakMask & (A > neighbor);
+            geMask = geMask & (A >= neighbor);
+            gtMask = gtMask | (A > neighbor);
         end
     end
 
-    peakMask = peakMask & isfinite(A);
-end
-
-function peakMask = localMax2DNonStrict(A)
-    A(~isfinite(A)) = -Inf;
-    peakMask = true(size(A));
-
-    Apad = -Inf(size(A, 1) + 2, size(A, 2) + 2);
-    Apad(2:end-1, 2:end-1) = A;
-
-    for di = -1:1
-        for dj = -1:1
-            if di == 0 && dj == 0
-                continue;
-            end
-            neighbor = Apad((2:end-1) + di, (2:end-1) + dj);
-            peakMask = peakMask & (A >= neighbor);
-        end
-    end
-
-    peakMask = peakMask & isfinite(A);
+    peakMask = geMask & gtMask & isfinite(A);
 end
 
 function val = safePick(vec, idx)
